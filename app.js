@@ -9,7 +9,7 @@ if (window.top !== window.self) { document.documentElement.textContent = ""; thr
 /* >>> Paste YOUR Firebase project config here <<< */
 const cfg = { apiKey: "AIzaSyAzA0XPVzn7dZYYKbqjoWD4XoH2MEHxq_s", authDomain: "pos-system-b20e2.firebaseapp.com", databaseURL: "https://pos-system-b20e2-default-rtdb.firebaseio.com", projectId: "pos-system-b20e2", appId: "1:709615712934:web:2a06fe3e6aa1630fe69267" };
 const SUPPORT_WA = ""; /* your support WhatsApp number with country code, e.g. 96170123456 (shown to shops when their subscription ends) */
-const APPCHECK_SITE_KEY = "6Lc90DQuAAAAAKFzK_VIaIxK3TJ2dSEh6zr-iA38"; /* paste your reCAPTCHA v3 site key (Firebase Console > App Check) to block requests from any site/script that is not this app */
+const APPCHECK_SITE_KEY = "6LcZ7TQuAAAAAKLQmzGiMNkljeZzAibvoBk5wD6I"; /* paste your reCAPTCHA v3 site key (Firebase Console > App Check) to block requests from any site/script that is not this app */
 if (location.hostname === "localhost") self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 const app = initializeApp(cfg), app2 = initializeApp(cfg, "sec"); /* app2: lets the owner create staff without being signed out */
 if (APPCHECK_SITE_KEY) for (const a of [app, app2]) initializeAppCheck(a, { provider: new ReCaptchaV3Provider(APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
