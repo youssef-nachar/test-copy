@@ -1,0 +1,307 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "shops": {
+      "$s": {
+        ".read": "(auth != null && auth.uid === $s)",
+        "billing": {
+          ".read": "auth != null && auth.uid === 'KFHcitZRtJRpBrOZkPcj4Dq8afu2' || (auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true)",
+          ".write": "auth != null && auth.uid === 'KFHcitZRtJRpBrOZkPcj4Dq8afu2'",
+          "trialStart": {
+            ".write": "(auth != null && auth.uid === $s) && !data.exists() && newData.val() === now",
+            ".validate": "newData.isNumber()"
+          }
+        },
+        "settings": {
+          ".read": "(auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true)",
+          ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && (auth != null && auth.uid === $s)",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "sym": {
+            ".validate": "newData.isString() && newData.val().length <= 5 && !newData.val().contains('<') && !newData.val().contains('>')"
+          },
+          "cur2": {
+            ".validate": "newData.isString() && newData.val().length <= 8"
+          },
+          "phone": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "address": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "taxId": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "footer": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "rate": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "low": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "accept": {
+            ".validate": "newData.isBoolean()"
+          }
+        },
+        "staff": {
+          ".write": "(auth != null && auth.uid === $s)",
+          "$u": {
+            ".read": "auth != null && auth.uid === $u",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "active": {
+              ".validate": "newData.isBoolean()"
+            },
+            "perms": {
+              "$p": {
+                ".validate": "newData.isBoolean()"
+              }
+            }
+          }
+        },
+        "products": {
+          ".read": "(auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true)",
+          "$p": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((auth != null && auth.uid === $s) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/products').val() === true))",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 100"
+            },
+            "price": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "cost": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "category": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "emoji": {
+              ".validate": "newData.isString() && newData.val().length <= 16"
+            },
+            "barcode": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "stock": {
+              ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true) && data.exists() && newData.exists() && newData.val() < data.val()",
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            }
+          }
+        },
+        "orders": {
+          ".read": "((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/sales').val() === true)",
+          "$o": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && !data.exists() && newData.exists() && ((auth != null && auth.uid === $s) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true))",
+            ".validate": "newData.hasChildren(['id', 'date', 'total', 'paymentMethod'])",
+            "total": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "discount": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "subtotal": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "cost": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "voided": {
+              ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && (auth != null && auth.uid === $s) && data.parent().exists() && newData.val() === true",
+              ".validate": "newData.val() === true"
+            },
+            "voidedAt": {
+              ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && (auth != null && auth.uid === $s) && data.parent().exists() && !data.exists()",
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            }
+          }
+        },
+        "expenses": {
+          ".read": "((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/expenses').val() === true) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/sales').val() === true)",
+          "$e": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((auth != null && auth.uid === $s) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/expenses').val() === true))",
+            "title": {
+              ".validate": "newData.isString() && newData.val().length <= 120"
+            },
+            "category": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "amount": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            }
+          }
+        },
+        "requests": {
+          ".read": "((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/requests').val() === true)",
+          "$r": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((!data.exists() && newData.exists() && root.child('shops/' + $s + '/settings/accept').val() !== false && root.child('shops/' + $s + '/settings').exists()) || (!newData.exists() && ((auth != null && auth.uid === $s) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/requests').val() === true))))",
+            ".validate": "newData.hasChildren(['customer', 'time', 'items'])",
+            "customer": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "note": {
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            },
+            "time": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "items": {
+              "$i": {
+                ".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['id', 'name', 'qty', 'price'])",
+                "id": {
+                  ".validate": "newData.isString() && newData.val().length <= 40"
+                },
+                "name": {
+                  ".validate": "newData.isString() && newData.val().length <= 100"
+                },
+                "price": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0"
+                },
+                "qty": {
+                  ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
+                },
+                "$x": {
+                  ".validate": false
+                }
+              }
+            },
+            "$x": {
+              ".validate": false
+            }
+          }
+        },
+        "customers": {
+          ".read": "((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/customers').val() === true) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true)",
+          "$c": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((auth != null && auth.uid === $s) || (((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/customers').val() === true) && newData.exists()) || (((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true) && !data.exists() && newData.child('limit').val() === 0))",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "phone": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "limit": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            }
+          }
+        },
+        "ledger": {
+          ".read": "((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/customers').val() === true) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true)",
+          "$c": {
+            ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && (auth != null && auth.uid === $s) && !newData.exists()",
+            "$e": {
+              ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && !data.exists() && newData.exists() && ((auth != null && auth.uid === $s) || (((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true) && newData.child('type').val() === 'charge') || (((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/customers').val() === true) && newData.child('type').val() === 'payment'))",
+              ".validate": "newData.hasChildren(['type', 'amount', 'date'])",
+              "type": {
+                ".validate": "newData.val() === 'charge' || newData.val() === 'payment' || newData.val() === 'void'"
+              },
+              "amount": {
+                ".validate": "newData.isNumber() && newData.val() >= 0"
+              },
+              "note": {
+                ".validate": "newData.isString() && newData.val().length <= 80"
+              }
+            }
+          }
+        },
+        "audit": {
+          "$a": {
+            ".write": "((auth != null && auth.uid === $s) || (auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true)) && !data.exists() && newData.child('uid').val() === auth.uid",
+            ".validate": "newData.hasChildren(['action', 'by', 'uid', 'date'])",
+            "action": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "detail": {
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            },
+            "by": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "date": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            }
+          }
+        }
+      }
+    },
+    "publicMenu": {
+      "$s": {
+        ".read": true,
+        "settings": {
+          ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && (auth != null && auth.uid === $s)",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "sym": {
+            ".validate": "newData.isString() && newData.val().length <= 5 && !newData.val().contains('<') && !newData.val().contains('>')"
+          },
+          "address": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "phone": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "accept": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$x": {
+            ".validate": false
+          }
+        },
+        "products": {
+          ".write": "(root.child('shops/' + $s + '/billing/suspended').val() !== true && ((root.child('shops/' + $s + '/billing/paidUntil').exists() && root.child('shops/' + $s + '/billing/paidUntil').val() > now) || (root.child('shops/' + $s + '/billing/trialStart').exists() && root.child('shops/' + $s + '/billing/trialStart').val() + 1209600000 > now))) && ((auth != null && auth.uid === $s) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/pos').val() === true) || ((auth != null && root.child('shops/' + $s + '/staff/' + auth.uid + '/active').val() === true) && root.child('shops/' + $s + '/staff/' + auth.uid + '/perms/products').val() === true))",
+          "$p": {
+            ".validate": "newData.hasChildren(['name', 'price', 'stock']) && newData.child('name').val() === root.child('shops/' + $s + '/products/' + $p + '/name').val() && newData.child('price').val() === root.child('shops/' + $s + '/products/' + $p + '/price').val()",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 100"
+            },
+            "price": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "stock": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "emoji": {
+              ".validate": "newData.isString() && newData.val().length <= 16"
+            },
+            "$x": {
+              ".validate": false
+            }
+          }
+        },
+        "$x": {
+          ".validate": false
+        }
+      }
+    },
+    "shopIndex": {
+      ".read": "auth != null && auth.uid === 'KFHcitZRtJRpBrOZkPcj4Dq8afu2'",
+      "$s": {
+        ".write": "auth != null && auth.uid === 'KFHcitZRtJRpBrOZkPcj4Dq8afu2'",
+        "created": {
+          ".read": "(auth != null && auth.uid === $s)",
+          ".write": "(auth != null && auth.uid === $s) && !data.exists() && newData.val() === now"
+        },
+        "name": {
+          ".write": "(auth != null && auth.uid === $s)",
+          ".validate": "newData.isString() && newData.val().length <= 60"
+        },
+        "phone": {
+          ".write": "(auth != null && auth.uid === $s)",
+          ".validate": "newData.isString() && newData.val().length <= 30"
+        },
+        "email": {
+          ".write": "(auth != null && auth.uid === $s)",
+          ".validate": "newData.isString() && (auth != null && auth.uid === 'KFHcitZRtJRpBrOZkPcj4Dq8afu2' || newData.val() === auth.token.email || newData.val() === '')"
+        },
+        "lastSeen": {
+          ".write": "(auth != null && auth.uid === $s)",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
+    }
+  }
+}
