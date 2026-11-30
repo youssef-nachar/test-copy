@@ -1,6 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getDatabase, ref, onValue, get, set, push, remove, update, query, limitToLast, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js";
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updateProfile, sendPasswordResetEmail, sendEmailVerification } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 /* Refuse to run inside another site's frame (clickjacking) */
@@ -9,16 +8,13 @@ if (window.top !== window.self) { document.documentElement.textContent = ""; thr
 /* >>> Paste YOUR Firebase project config here <<< */
 const cfg = { apiKey: "AIzaSyAzA0XPVzn7dZYYKbqjoWD4XoH2MEHxq_s", authDomain: "pos-system-b20e2.firebaseapp.com", databaseURL: "https://pos-system-b20e2-default-rtdb.firebaseio.com", projectId: "pos-system-b20e2", appId: "1:709615712934:web:2a06fe3e6aa1630fe69267" };
 const SUPPORT_WA = ""; /* your support WhatsApp number with country code, e.g. 96170123456 (shown to shops when their subscription ends) */
-const APPCHECK_SITE_KEY = "6LcZ7TQuAAAAAKLQmzGiMNkljeZzAibvoBk5wD6I"; /* paste your reCAPTCHA v3 site key (Firebase Console > App Check) to block requests from any site/script that is not this app */
-if (location.hostname === "localhost") self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 const app = initializeApp(cfg), app2 = initializeApp(cfg, "sec"); /* app2: lets the owner create staff without being signed out */
-if (APPCHECK_SITE_KEY) for (const a of [app, app2]) initializeAppCheck(a, { provider: new ReCaptchaV3Provider(APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
 const db = getDatabase(app), auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }), auth2 = initializeAuth(app2, { persistence: inMemoryPersistence }), $ = i => document.getElementById(i);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeSym = v => String(v ?? "$").replace(/[<>&"'`]/g, "").slice(0, 5) || "$";
 const reqList = v => list(v).map(r => ({ ...r, items: Object.values(r.items && typeof r.items === "object" ? r.items : {}).filter(i => i && typeof i === "object").slice(0, 100) }));
 const csvCell = v => { let t = String(v ?? ""); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"` }; /* blocks spreadsheet formula injection */
-const S = { bill: null, audit: [], customers: [], ledger: {}, held: [], staff: [], set: { name: "My Shop", sym: "$", cur2: "", rate: 0, phone: "", address: "", taxId: "", footer: "Thank you!", low: 5, accept: true }, products: [], orders: [], expenses: [], requests: [], cart: [], disc: 0, cat: "All" };
+const S = { reqKeys: new Set(), bill: null, audit: [], customers: [], ledger: {}, held: [], staff: [], set: { name: "My Shop", sym: "$", cur2: "", rate: 0, phone: "", address: "", taxId: "", footer: "Thank you!", low: 5, accept: true }, products: [], orders: [], expenses: [], requests: [], cart: [], disc: 0, cat: "All" };
 let base = "", off = [], uid = "";
 const m = n => S.set.sym + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const stk = p => { const n = Number(p.stock) || 0; return n <= 0 ? '<span class="badge" style="background:#fee2e2;color:#b91c1c">Out</span>' : n <= S.set.low ? `${n} <span class="badge" style="background:#fef3c7;color:#92400e">Low</span>` : n };
@@ -82,7 +78,7 @@ function applyNav() {
 }
 onAuthStateChanged(auth, async u => {
   if (shopId) return; off.forEach(f => f()); off = [];
-  $("auth").classList.toggle("hidden", !!u); $("app").classList.toggle("hidden", !u); if (!u) return;
+  $("auth").classList.toggle("hidden", !!u); $("app").classList.add("hidden"); if (!u) return;
   Object.assign(S, { bill: null, customers: [], ledger: {}, held: [], products: [], orders: [], expenses: [], requests: [], staff: [], cart: [], disc: 0 });
   const dn = u.displayName || "", isStaff = dn.startsWith("S:"); uid = isStaff ? dn.slice(2) : u.uid; base = `shops/${uid}`; me = { owner: !isStaff, perms: {}, name: "" };
   if (isStaff) {
@@ -103,14 +99,15 @@ onAuthStateChanged(auth, async u => {
       if (!(await get(ref(db, `shopIndex/${uid}/created`))).exists()) await set(ref(db, `shopIndex/${uid}/created`), serverTimestamp())
     } catch (x) { toast(err(x), true) }
   }
-  menuReady = false; F = {}; applyNav(); const first = document.querySelector(".nav button:not(.hidden)"); if (first) first.click(); logA("Signed in", "");
-  watch(base + "/billing", v => { S.bill = v || null; F = (v && v.features) || {}; applyNav(); rBill(); syncMenu() });
+  menuReady = false; F = {}; applyNav(); const showApp = () => $("app").classList.remove("hidden"); setTimeout(() => auth.currentUser && showApp(), 4000); const first = document.querySelector(".nav button:not(.hidden)"); if (first) first.click(); logA("Signed in", "");
+  watch(base + "/billing", v => { S.bill = v || null; F = (v && v.features) || {}; applyNav(); showApp(); rBill(); syncMenu() });
   watch(base + "/settings", v => { S.set = { ...S.set, ...(v || {}) }; S.set.sym = safeSym(S.set.sym); if (me.owner && v) syncSettings(); $("topName").textContent = "🛍️ " + S.set.name; fillSet(); all(); if (me.owner && v) update(ref(db, "shopIndex/" + uid), { name: S.set.name, phone: S.set.phone || "", email: auth.currentUser?.email || "", lastSeen: Date.now() }).catch(() => { }) });
   watch(base + "/products", v => { S.products = list(v); menuReady = true; all(); syncMenu() });
   if (can("sales")) watch(base + "/orders", v => { S.orders = list(v); all() });
   if (can("expenses") || can("sales")) watch(base + "/expenses", v => { S.expenses = list(v); all() });
   if (can("requests")) { let first = true, seen = 0; watch(base + "/requests", v => { S.requests = reqList(v); rReq(); if (!first && S.requests.length > seen) { beep(); toast("🔔 New customer order!") } seen = S.requests.length; first = false }) }
   if (can("customers") || can("pos")) { watch(base + "/customers", v => { S.customers = list(v); rCust() }); watch(base + "/ledger", v => { S.ledger = v || {}; rCust() }) }
+  if (can("pos") || can("sales")) off.push(onValue(query(ref(db, base + "/shifts"), limitToLast(40)), sn => { S.shifts = list(sn.val()); S.myShift = S.shifts.find(x => x.status === "open" && x.by === (me.owner ? "Owner" : (me.name || "Staff"))) || null; shiftBtnUpd() }, () => { }));
   if (me.owner) { watch(base + "/staff", v => { S.staff = list(v); rTeam() }); off.push(onValue(query(ref(db, base + "/audit"), limitToLast(150)), s => { S.audit = list(s.val()).reverse(); rAudit() }, x => toast(err(x), true))) }
 });
 
@@ -160,23 +157,27 @@ if (!shopId) $("auth").classList.remove("hidden");
 
 /* ---------- POS ---------- */
 $("search").oninput = rProducts;
-$("search").addEventListener("keydown", ev => { if (ev.key !== "Enter") return; const q = $("search").value.trim().toLowerCase(); if (!q) return; let p = S.products.find(x => x.barcode && String(x.barcode).toLowerCase() === q); if (!p) { const a = S.products.filter(x => String(x.name).toLowerCase().includes(q)); if (a.length === 1) p = a[0] } if (p) { add(p.k); $("search").value = ""; rProducts() } else toast("No single matching product.", true) });
+$("search").addEventListener("keydown", ev => { if (ev.key !== "Enter") return; let q = $("search").value.trim().toLowerCase(), n = 1; const mq = q.match(/^(\d{1,3})\s*[*x×]\s*(.+)$/); if (mq) { n = +mq[1]; q = mq[2].trim() } if (!q) return; let p = S.products.find(x => x.barcode && String(x.barcode).toLowerCase() === q); if (!p) { const a = S.products.filter(x => String(x.name).toLowerCase().includes(q)); if (a.length === 1) p = a[0] } if (p) { for (let k = 0; k < n; k++) add(p.k); $("search").value = ""; rProducts() } else toast("No single matching product.", true) });
 addEventListener("keydown", ev => { if (shopId || $("app").classList.contains("hidden") || $("modal").classList.contains("open")) return; if (ev.key === "F2") { ev.preventDefault(); const b = document.querySelector('[data-p="pos"]:not(.hidden)'); if (b) { b.click(); $("search").focus() } } if (ev.key === "F9" && can("pos")) { ev.preventDefault(); $("checkBtn").click() } });
-$("holdBtn").onclick = () => { if (!S.cart.length) return toast("Cart is empty.", true); S.held.push({ cart: S.cart, disc: S.disc, t: new Date() }); S.cart = []; S.disc = 0; rCart(); rHeld(); toast("Sale put on hold.") };
+$("holdBtn").onclick = () => { if (!S.cart.length) return toast("Cart is empty.", true); S.held.push({ cart: S.cart, disc: S.disc, t: new Date(), reqs: [...S.reqKeys] }); S.cart = []; S.disc = 0; rCart(); rHeld(); toast("Sale put on hold.") };
 function rHeld() { $("heldN").textContent = S.held.length ? `(${S.held.length})` : "" }
 $("heldBtn").onclick = () => {
   if (!S.held.length) return toast("No held sales.", true); modal("<h3>Held sales</h3>" + S.held.map((h, i) => `<div class="row"><span>${esc(h.t.toLocaleTimeString())} · ${h.cart.reduce((a, x) => a + x.qty, 0)} items · ${m(h.cart.reduce((a, x) => a + x.price * x.qty, 0))}</span><button class="pri" data-rs="${i}">Resume</button></div>`).join(""));
-  $("mBody").querySelectorAll("[data-rs]").forEach(b => b.onclick = () => { if (S.cart.length) return toast("Finish or hold the current sale first.", true); const h = S.held.splice(Number(b.dataset.rs), 1)[0]; S.cart = h.cart; S.disc = h.disc; rCart(); rHeld(); $("modal").classList.remove("open") })
+  $("mBody").querySelectorAll("[data-rs]").forEach(b => b.onclick = () => { if (S.cart.length) return toast("Finish or hold the current sale first.", true); const h = S.held.splice(Number(b.dataset.rs), 1)[0]; S.cart = h.cart; S.disc = h.disc; S.reqKeys = new Set(h.reqs || []); rCart(); rHeld(); $("modal").classList.remove("open") })
 };
 function rCats() { const c = ["All", ...new Set(S.products.map(p => p.category).filter(Boolean))]; $("cats").innerHTML = c.map(x => `<button class="${S.cat === x ? "on" : ""}" data-c="${esc(x)}">${esc(x)}</button>`).join(""); $("cats").querySelectorAll("button").forEach(b => b.onclick = () => { S.cat = b.dataset.c; rCats(); rProducts() }) }
+const FAV = new Set((() => { try { return JSON.parse(localStorage.getItem("favs") || "[]") } catch (_) { return [] } })());
+const saveFav = () => { try { localStorage.setItem("favs", JSON.stringify([...FAV].slice(-200))) } catch (_) { } };
 function rProducts() {
-  const q = $("search").value.toLowerCase(), a = S.products.filter(p => (S.cat === "All" || p.category === S.cat) && String(p.name).toLowerCase().includes(q));
-  $("pGrid").innerHTML = a.map(p => `<div class="card"><div class="em">${esc(p.emoji || "📦")}</div><b>${esc(p.name)}</b><div>${m(p.price)}</div><small class="mut">Stock: ${Number(p.stock) || 0}</small><button class="pri full" data-add="${esc(p.k)}" ${Number(p.stock) > 0 ? "" : "disabled"}>Add</button></div>`).join("") || "<p class='mut'>No products.</p>";
-  $("pGrid").querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add))
+  const q = $("search").value.toLowerCase(), a = S.products.filter(p => (S.cat === "All" || p.category === S.cat) && String(p.name).toLowerCase().includes(q)).sort((x, y) => FAV.has(y.k) - FAV.has(x.k));
+  $("pGrid").innerHTML = a.map(p => { const ic = S.cart.find(x => x.id === p.k), n = Number(p.stock) || 0; return `<div class="card" style="position:relative"><button type="button" data-fav="${esc(p.k)}" aria-label="Favorite" style="position:absolute;top:6px;inset-inline-end:6px;background:none;border:0;font-size:18px;cursor:pointer;padding:0;line-height:1">${FAV.has(p.k) ? "⭐" : "☆"}</button>${ic ? `<span class="badge" style="position:absolute;top:6px;inset-inline-start:6px;background:#dcfce7;color:#166534">× ${ic.qty}</span>` : ""}<div class="em">${esc(p.emoji || "📦")}</div><b>${esc(p.name)}</b><div>${m(p.price)}</div><small class="mut" style="${n > 0 && n <= S.set.low ? "color:var(--red)" : ""}">Stock: ${n}</small><button class="pri full" data-add="${esc(p.k)}" ${Number(p.stock) > 0 ? "" : "disabled"}>Add</button></div>` }).join("") || "<p class='mut'>No products.</p>";
+  $("pGrid").querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
+  $("pGrid").querySelectorAll("[data-fav]").forEach(b => b.onclick = () => { FAV.has(b.dataset.fav) ? FAV.delete(b.dataset.fav) : FAV.add(b.dataset.fav); saveFav(); rProducts() })
 }
 function add(id) { const p = S.products.find(x => x.k === id); if (!p) return; const i = S.cart.find(x => x.id === id); if ((i ? i.qty : 0) + 1 > Number(p.stock)) return toast("Not enough stock.", true); i ? i.qty++ : S.cart.push({ id, name: p.name, price: Number(p.price), cost: Number(p.cost) || 0, qty: 1 }); rCart() }
 const totals = () => { const s = S.cart.reduce((a, i) => a + i.price * i.qty, 0); return { s, t: Math.max(0, s - S.disc) } };
 function rCart() {
+  if (!S.cart.length && S.reqKeys.size) { S.reqKeys.clear(); rReq() }
   const { s, t } = totals(); $("cart").innerHTML = S.cart.map(i => `<div class="row"><div><b>${esc(i.name)}</b><div class="mut">${m(i.price)} × ${i.qty}</div></div><div class="q"><button data-d="${esc(i.id)}">−</button><b>${i.qty}</b><button data-u="${esc(i.id)}">+</button></div></div>`).join("") || "<p class='mut'>Cart is empty.</p>";
   $("cart").querySelectorAll("[data-d]").forEach(b => b.onclick = () => { const i = S.cart.find(x => x.id === b.dataset.d); if (--i.qty <= 0) S.cart = S.cart.filter(x => x !== i); rCart() });
   $("cart").querySelectorAll("[data-u]").forEach(b => b.onclick = () => add(b.dataset.u));
@@ -184,19 +185,20 @@ function rCart() {
 }
 $("discBtn").onclick = () => { const v = Number(pq("Discount amount:", S.disc)); if (!Number.isFinite(v) || v < 0) return; S.disc = Math.min(v, totals().s); rCart() };
 $("checkBtn").onclick = () => {
-  if (!S.cart.length) return toast("Cart is empty.", true); const { t } = totals(); modal(`<h2>Confirm sale</h2><h1>${m(t)}</h1><p class="mut">${m2(t)}</p><label>Payment</label><select id="pay"><option value="Cash">Cash</option><option value="Card">Card</option><option value="Other">Other</option><option value="Credit">Credit (pay later)</option></select><div id="credBox" class="hidden"><label>Customer</label><select id="cSel">${S.customers.map(c => `<option value="${esc(c.k)}">${esc(c.name)} — ${m(bal(c.k))}</option>`).join("")}<option value="__new">➕ New customer…</option></select><div id="newC" class="hidden"><label>Customer name</label><input id="ncName" maxlength="60"><label>Phone (with country code)</label><input id="ncPhone" maxlength="30"></div></div><div id="cashBox"><label>Cash received (optional)</label><input id="rcv" type="number" min="0" step="any"><div class="row"><span class="mut">Change due</span><b id="chg">—</b></div></div><button class="grn full" id="ok">Confirm sale</button>`);
-  const upd = () => { const t0 = totals().t, r = Number($("rcv").value); $("cashBox").classList.toggle("hidden", $("pay").value !== "Cash"); $("credBox").classList.toggle("hidden", $("pay").value !== "Credit"); $("newC").classList.toggle("hidden", $("cSel").value !== "__new"); $("chg").textContent = r > 0 ? (r >= t0 ? m(r - t0) : "Short by " + m(t0 - r)) : "—" }; $("rcv").oninput = $("pay").onchange = $("cSel").onchange = upd;
+  if (!S.cart.length) return toast("Cart is empty.", true); const { t } = totals(); modal(`<h2>Confirm sale</h2><h1>${m(t)}</h1><p class="mut">${m2(t)}</p><label>Payment</label><select id="pay"><option value="Cash">Cash</option><option value="Card">Card</option><option value="Split">Split (Cash + Card)</option><option value="Other">Other</option><option value="Credit">Credit (pay later)</option></select><div id="credBox" class="hidden"><label>Customer</label><select id="cSel">${S.customers.map(c => `<option value="${esc(c.k)}">${esc(c.name)} — ${m(bal(c.k))}</option>`).join("")}<option value="__new">➕ New customer…</option></select><div id="newC" class="hidden"><label>Customer name</label><input id="ncName" maxlength="60"><label>Phone (with country code)</label><input id="ncPhone" maxlength="30"></div></div><div id="splitBox" class="hidden"><label>Paid by card</label><input id="cardIn" type="number" min="0" step="any"><div class="row"><span class="mut">Cash part</span><b id="cashPart">—</b></div></div><div id="cashBox"><label>Cash received (optional)</label><input id="rcv" type="number" min="0" step="any"><div class="row"><span class="mut">Change due</span><b id="chg">—</b></div></div><button class="grn full" id="ok">Confirm sale</button>`);
+  const upd = () => { const t0 = totals().t, r = Number($("rcv").value); $("cashBox").classList.toggle("hidden", $("pay").value !== "Cash"); $("splitBox").classList.toggle("hidden", $("pay").value !== "Split"); { const cd = Math.min(Math.max(Number($("cardIn").value) || 0, 0), t0); $("cashPart").textContent = $("pay").value === "Split" && cd > 0 ? m(t0 - cd) : "—" } $("credBox").classList.toggle("hidden", $("pay").value !== "Credit"); $("newC").classList.toggle("hidden", $("cSel").value !== "__new"); $("chg").textContent = r > 0 ? (r >= t0 ? m(r - t0) : "Short by " + m(t0 - r)) : "—" }; $("rcv").oninput = $("cardIn").oninput = $("pay").onchange = $("cSel").onchange = upd;
   $("ok").onclick = async () => {
     $("ok").disabled = true; try {
       const { s, t } = totals(), u = {}; for (const i of S.cart) { const p = S.products.find(x => x.k === i.id); if (!p || Number(p.stock) < i.qty) throw Error("Insufficient stock: " + i.name); u[`${base}/products/${p.k}/stock`] = Number(p.stock) - i.qty }
-      const k = push(ref(db, base + "/orders")).key, rid = "R-" + Date.now().toString().slice(-6), pm = $("pay").value, by = me.owner ? "Owner" : (me.name || "Staff"); let cid = "", cname = "";
+      const k = push(ref(db, base + "/orders")).key, rid = "R-" + Date.now().toString().slice(-6), pm = $("pay").value, by = me.owner ? "Owner" : (me.name || "Staff"); let cid = "", cname = ""; const cardV = pm === "Split" ? Math.round((Number($("cardIn").value) || 0) * 100) / 100 : 0; if (pm === "Split" && !(cardV > 0 && cardV < t)) throw Error("Enter a card amount between 0 and the total.");
       if (pm === "Credit") {
         cid = $("cSel").value; if (cid === "__new") { cname = $("ncName").value.trim(); if (!cname) throw Error("Enter the customer name."); cid = push(ref(db, base + "/customers")).key; u[`${base}/customers/${cid}`] = { name: cname, phone: $("ncPhone").value.trim(), limit: 0, created: new Date().toISOString() } }
         else { const c = S.customers.find(x => x.k === cid); if (!c) throw Error("Choose a customer."); cname = c.name; if (Number(c.limit) > 0 && bal(cid) + t > Number(c.limit)) throw Error("Credit limit exceeded for " + cname) }
         u[`${base}/ledger/${cid}/${push(ref(db, `${base}/ledger/${cid}`)).key}`] = { type: "charge", amount: t, date: new Date().toISOString(), orderId: rid, by }
       }
-      u[`${base}/orders/${k}`] = { id: rid, date: new Date().toISOString(), items: S.cart.map(i => ({ ...i })), subtotal: s, discount: S.disc, total: t, cost: S.cart.reduce((a, i) => a + i.cost * i.qty, 0), paymentMethod: pm, ...(pm === "Credit" ? { customerId: cid, customerName: cname } : {}), by: me.owner ? "Owner" : (me.name || "Staff") };
-      await update(ref(db), u); logA("Sale", rid + " · " + m(t) + " · " + pm); S.cart = []; S.disc = 0; rCart(); toast("Sale recorded."); const ord = u[`${base}/orders/${k}`]; modal('<h3 style="color:var(--grn)">✅ Sale completed</h3>' + invHTML(ord) + '<button class="pri full" id="prR">🖨️ Print invoice</button>'); $("prR").onclick = () => printR(ord)
+      u[`${base}/orders/${k}`] = { id: rid, date: new Date().toISOString(), items: S.cart.map(i => ({ ...i })), subtotal: s, discount: S.disc, total: t, cost: S.cart.reduce((a, i) => a + i.cost * i.qty, 0), paymentMethod: pm, ...(pm === "Split" ? { cardPart: cardV, cashPart: Math.round((t - cardV) * 100) / 100 } : {}), ...(pm === "Credit" ? { customerId: cid, customerName: cname } : {}), by: me.owner ? "Owner" : (me.name || "Staff") };
+      if (S.myShift) { const sh = S.myShift, sp = f => `${base}/shifts/${sh.k}/${f}`, rd = x => Math.round(x * 100) / 100, cp = pm === "Cash" ? t : pm === "Split" ? t - cardV : 0, cd = pm === "Card" ? t : pm === "Split" ? cardV : 0; u[sp("cashSales")] = rd((sh.cashSales || 0) + cp); u[sp("cardSales")] = rd((sh.cardSales || 0) + cd); u[sp("otherSales")] = rd((sh.otherSales || 0) + (pm === "Other" || pm === "Credit" ? t : 0)); u[sp("sales")] = (sh.sales || 0) + 1 }
+      await update(ref(db), u); const rk = [...S.reqKeys]; S.reqKeys.clear(); rk.forEach(q => remove(ref(db, `${base}/requests/${q}`)).catch(() => { })); logA("Sale", rid + " · " + m(t) + " · " + pm); S.cart = []; S.disc = 0; rCart(); toast("Sale recorded."); const ord = u[`${base}/orders/${k}`]; modal('<h3 style="color:var(--grn)">✅ Sale completed</h3>' + invHTML(ord) + '<button class="pri full" id="prR">🖨️ Print invoice</button><button class="lt full" id="waR">💬 Share on WhatsApp</button><select id="paperSel" style="width:100%;margin-top:8px"><option value="80">Receipt 80 mm</option><option value="58">Receipt 58 mm</option><option value="a4">A4 page</option></select>'); $("prR").onclick = () => printR(ord); $("waR").onclick = () => shareWA(ord); initPaper()
     } catch (x) { toast(err(x), true); $("ok").disabled = false }
   }
 };
@@ -207,7 +209,7 @@ $("pForm").onsubmit = async ev => {
   try { await set(push(ref(db, base + "/products")), { name: n, price: pr, cost: Number($("pCost").value) || 0, stock: st, category: $("pCat").value.trim() || "General", emoji: $("pEmoji").value.trim() || "📦", barcode: $("pBar").value.trim() }); ev.target.reset(); $("pStock").value = 0; $("pCost").value = 0; logA("Product added", n); toast("Product added.") } catch (x) { toast(err(x), true) }
 };
 function rPTable() {
-  $("pTable").innerHTML = S.products.map(p => `<tr><td>${esc(p.emoji || "📦")} ${esc(p.name)}${p.barcode ? `<div class="mut" style="font-size:11px">▮ ${esc(p.barcode)}</div>` : ""}</td><td>${esc(p.category)}</td><td>${m(p.price)}</td><td>${m(p.cost)}</td><td>${stk(p)} <button class="lt" data-st="${esc(p.k)}">Edit</button></td><td><button class="lt" data-ed="${esc(p.k)}">Edit</button> <button class="red" data-del="${esc(p.k)}">Delete</button></td></tr>`).join("") || '<tr><td colspan="6" class="mut">No products yet.</td></tr>';
+  $("pTable").innerHTML = S.products.map(p => `<tr><td>${esc(p.emoji || "📦")} ${esc(p.name)}${p.barcode ? `<div class="mut" style="font-size:11px">▮ ${esc(p.barcode)}</div>` : ""}</td><td>${esc(p.category)}</td><td>${m(p.price)}</td><td>${m(p.cost)}${Number(p.cost) > 0 && Number(p.price) > 0 ? `<div class="mut" style="font-size:11px">Margin <b style="color:${(p.price - p.cost) / p.price < .1 ? "var(--red)" : "inherit"}">${Math.round((p.price - p.cost) / p.price * 100)}%</b></div>` : ""}</td><td>${stk(p)} <button class="lt" data-st="${esc(p.k)}">Edit</button></td><td><button class="lt" data-ed="${esc(p.k)}">Edit</button> <button class="red" data-del="${esc(p.k)}">Delete</button></td></tr>`).join("") || '<tr><td colspan="6" class="mut">No products yet.</td></tr>';
   $("pTable").querySelectorAll("[data-st]").forEach(b => b.onclick = async () => { const v = pq("New stock quantity:"); if (v === null) return; const n = Number(v); if (!Number.isInteger(n) || n < 0) return toast("Invalid quantity.", true); try { await set(ref(db, `${base}/products/${b.dataset.st}/stock`), n); logA("Stock changed", (S.products.find(x => x.k === b.dataset.st)?.name || "") + " → " + n) } catch (x) { toast(err(x), true) } });
   $("pTable").querySelectorAll("[data-ed]").forEach(b => b.onclick = () => editProduct(b.dataset.ed));
   $("pTable").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (!cf("Delete this product?")) return; try { const pd = S.products.find(x => x.k === b.dataset.del); await remove(ref(db, `${base}/products/${b.dataset.del}`)); logA("Product deleted", pd?.name || ""); S.cart = S.cart.filter(i => i.id !== b.dataset.del); rCart() } catch (x) { toast(err(x), true) } })
@@ -221,14 +223,14 @@ function rOrders() {
   const q = $("fQ").value.trim().toLowerCase(), pay = $("fPay").value, f = bounds();
   shown = S.orders.filter(o => { const d = dt(o.date); return (pay === "all" || o.paymentMethod === pay) && (!f || (d && d >= f)) && (!q || [o.id, ...(o.items || []).map(i => i.name)].join(" ").toLowerCase().includes(q)) }).sort((a, b) => (dt(b.date) || 0) - (dt(a.date) || 0));
   const ok = shown.filter(o => !o.voided), rev = ok.reduce((s, o) => s + Number(o.total || 0), 0), cost = ok.reduce((s, o) => s + Number(o.cost || 0), 0), ex = S.expenses.filter(x => { const d = dt(x.date); return !f || (d && d >= f) }).reduce((s, x) => s + Number(x.amount || 0), 0), pr = rev - cost - ex;
-  const st = [["Net sales", m(rev)], ["Receipts", ok.length], ["Product cost", m(cost)], ["Expenses", m(ex)], ["Estimated profit", `<span style="color:${pr >= 0 ? "var(--grn)" : "var(--red)"}">${m(pr)}</span>`], ["Average receipt", m(ok.length ? rev / ok.length : 0)]];
+  const pm = {}; ok.forEach(o => addPay(pm, o)); const st = [["Net sales", m(rev)], ["Receipts", ok.length], ["Product cost", m(cost)], ["Expenses", m(ex)], ["Estimated profit", `<span style="color:${pr >= 0 ? "var(--grn)" : "var(--red)"}">${m(pr)}</span>`], ["Average receipt", m(ok.length ? rev / ok.length : 0)], ["Cash sales", m(pm.Cash || 0)], ["Card sales", m(pm.Card || 0)]];
   $("stats").innerHTML = st.map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join("");
   $("oTable").innerHTML = shown.map(o => { const it = o.items || [], d = dt(o.date); return `<tr><td><b>${esc(o.id || o.k)}</b>${o.voided ? ' <span class="badge" style="background:#fee2e2;color:#b91c1c">VOIDED</span>' : ""}</td><td>${d ? esc(d.toLocaleString()) : "—"}</td><td>${it.map(i => esc(i.name) + " ×" + (Number(i.qty) || 0)).join(", ")}</td><td>${m(o.discount)}</td><td><b>${m(o.total)}</b></td><td><span class="badge">${esc(o.paymentMethod || "?")}</span></td><td><button class="lt" data-r="${esc(o.k)}">Details</button></td></tr>` }).join("") || '<tr><td colspan="7" class="mut">No sales match.</td></tr>';
-  $("oTable").querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const o = S.orders.find(x => x.k === b.dataset.r); modal(invHTML(o) + '<button class="pri full" id="prR">🖨️ Print invoice</button>' + (me.owner && !o.voided ? '<button class="red full" id="vdR">↩️ Void sale</button>' : "") + (o.voided ? '<p class="mut"><b>VOIDED</b></p>' : "")); $("prR").onclick = () => printR(o); if ($("vdR")) $("vdR").onclick = () => voidSale(o) })
+  $("oTable").querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const o = S.orders.find(x => x.k === b.dataset.r); modal(invHTML(o) + '<button class="pri full" id="prR">🖨️ Print invoice</button><button class="lt full" id="waR">💬 Share on WhatsApp</button><select id="paperSel" style="width:100%;margin-top:8px"><option value="80">Receipt 80 mm</option><option value="58">Receipt 58 mm</option><option value="a4">A4 page</option></select>' + (me.owner && !o.voided ? '<button class="red full" id="vdR">↩️ Void sale</button>' : "") + (o.voided ? '<p class="mut"><b>VOIDED</b></p>' : "")); $("prR").onclick = () => printR(o); $("waR").onclick = () => shareWA(o); initPaper(); if ($("vdR")) $("vdR").onclick = () => voidSale(o) })
 }
 ["fQ", "fP", "fPay"].forEach(i => $(i).addEventListener(i === "fQ" ? "input" : "change", rOrders));
 $("csv").onclick = () => {
-  const r = [["Receipt", "Date", "Items", "Subtotal", "Discount", "Total", "Cost", "Payment", "Status"], ...shown.map(o => [o.id || o.k, o.date, (o.items || []).map(i => i.name + " x" + i.qty).join("; "), o.subtotal, o.discount, o.total, o.cost, o.paymentMethod, o.voided ? "VOIDED" : "OK"])];
+  const r = [["Receipt", "Date", "Items", "Subtotal", "Discount", "Total", "Cost", "Payment", "Status", "Cash", "Card", "Served by"], ...shown.map(o => [o.id || o.k, o.date, (o.items || []).map(i => i.name + " x" + i.qty).join("; "), o.subtotal, o.discount, o.total, o.cost, o.paymentMethod, o.voided ? "VOIDED" : "OK", o.paymentMethod === "Split" ? o.cashPart : o.paymentMethod === "Cash" ? o.total : "", o.paymentMethod === "Split" ? o.cardPart : o.paymentMethod === "Card" ? o.total : "", o.by || ""])];
   const c = r.map(a => a.map(csvCell).join(",")).join("\r\n"), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + c], { type: "text/csv" })); a.download = "sales.csv"; a.click()
 };
 
@@ -245,31 +247,38 @@ function rExp() {
 /* ---------- Customer orders ---------- */
 function rReq() {
   $("reqN").textContent = S.requests.length ? `(${S.requests.length})` : "";
-  $("rTable").innerHTML = [...S.requests].reverse().map(r => `<tr><td>${esc(r.customer)}</td><td>${esc(dt(r.time)?.toLocaleString() || "—")}</td><td>${(r.items || []).map(i => esc(i.name) + " ×" + (Number(i.qty) || 0)).join("; ")}</td><td>${esc(r.note || "—")}</td><td>${can("pos") ? `<button class="pri" data-go="${esc(r.k)}">To cart</button>` : ""} <button class="red" data-no="${esc(r.k)}">Delete</button></td></tr>`).join("") || '<tr><td colspan="5" class="mut">No incoming orders.</td></tr>';
+  $("rTable").innerHTML = [...S.requests].reverse().map(r => `<tr${S.reqKeys.has(r.k) ? ' style="background:rgba(22,163,74,.16)"' : ""}><td>${esc(r.customer)}</td><td>${esc(dt(r.time)?.toLocaleString() || "—")}</td><td>${(r.items || []).map(i => esc(i.name) + " ×" + (Number(i.qty) || 0)).join("; ")}</td><td>${esc(r.note || "—")}</td><td>${can("pos") ? (S.reqKeys.has(r.k) ? '<span class="badge" style="background:#dcfce7;color:#166534">✓ In cart</span>' : `<button class="pri" data-go="${esc(r.k)}">To cart</button>`) : ""} <button class="red" data-no="${esc(r.k)}">Delete</button></td></tr>`).join("") || '<tr><td colspan="5" class="mut">No incoming orders.</td></tr>';
   $("rTable").querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
-    const r = S.requests.find(x => x.k === b.dataset.go);
+    const r = S.requests.find(x => x.k === b.dataset.go); if (S.reqKeys.has(r.k)) return toast("Order is already in the cart.", true);
     for (const it of r.items || []) {
       const p = S.products.find(x => x.k === it.id), q = Number(it.qty); if (!p) return toast("Product no longer exists: " + it.name, true); if (!Number.isInteger(q) || q <= 0 || q > 1000) return toast("Invalid quantity.", true);
       const c = S.cart.find(x => x.id === p.k); if ((c ? c.qty : 0) + q > Number(p.stock)) return toast("Not enough stock: " + p.name, true)
     }
     for (const it of r.items) { const p = S.products.find(x => x.k === it.id), c = S.cart.find(x => x.id === p.k); c ? c.qty += Number(it.qty) : S.cart.push({ id: p.k, name: p.name, price: Number(p.price), cost: Number(p.cost) || 0, qty: Number(it.qty) }) }
-    rCart(); document.querySelector('[data-p="pos"]').click(); toast("Order added to cart (current prices applied).")
+    S.reqKeys.add(r.k); rReq(); rCart(); document.querySelector('[data-p="pos"]').click(); toast("Order added to cart (current prices applied).")
   });
   $("rTable").querySelectorAll("[data-no]").forEach(b => b.onclick = async () => { if (cf("Delete this order?")) try { await remove(ref(db, `${base}/requests/${b.dataset.no}`)) } catch (x) { toast(err(x), true) } })
 }
 
-const INV_CSS = '.inv{font:13px/1.5 system-ui,Arial,sans-serif;color:#0f172a}.inv .hd{display:flex;justify-content:space-between;gap:12px;border-bottom:3px solid #14213d;padding-bottom:12px;margin-bottom:12px}.inv h2{margin:0 0 2px;font-size:21px;color:#14213d}.inv .ti{text-align:end}.inv .ti b{font-size:19px;letter-spacing:.14em;color:#2563eb}.inv .mt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.inv .mt div{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-weight:600}.inv .mt small{display:block;color:#64748b;font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:500}.inv table{width:100%;border-collapse:collapse;min-width:0;margin:10px 0}.inv th{background:#14213d;color:#fff;padding:8px;font-size:11px;text-align:start}.inv td{padding:8px;border-bottom:1px solid #e2e8f0}.inv .n{text-align:end!important;white-space:nowrap}.inv .s{display:flex;justify-content:space-between;padding:4px 8px}.inv .g{background:#14213d;color:#fff;border-radius:8px;font-size:17px;font-weight:800;padding:10px;margin-top:6px}.inv .ft{text-align:center;color:#64748b;margin-top:16px;padding-top:10px;border-top:1px dashed #cbd5e1;font-size:12px}';
+const INV_CSS = '.inv{font:12px/1.45 system-ui,Arial,sans-serif;color:#000;background:#fff;width:72mm;max-width:100%;margin:0 auto;padding:10px 8px;border-radius:6px;box-shadow:0 0 0 1px #e2e8f0}.inv .hd{text-align:center;border-bottom:1px dashed #000;padding-bottom:8px;margin-bottom:6px}.inv h2{margin:0 0 2px;font-size:17px}.inv .ti{text-align:center;margin:6px 0}.inv .ti b{font-size:14px;letter-spacing:.12em}.inv .mt{border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px}.inv table{width:100%;border-collapse:collapse;min-width:0;margin:4px 0}.inv th{padding:3px 2px;font-size:11px;text-align:start;border-bottom:1px solid #000}.inv td{padding:4px 2px;border-bottom:1px dotted #999;vertical-align:top}.inv .u{color:#555;font-size:10px}.inv .n{text-align:end!important;white-space:nowrap}.inv .s{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.inv .g{border-top:2px solid #000;border-bottom:2px solid #000;font-size:15px;font-weight:800;padding:5px 0;margin:6px 0}.inv .ft{text-align:center;margin-top:10px;padding-top:6px;border-top:1px dashed #000;font-size:11px}@media print{.inv{box-shadow:none;padding:0;border-radius:0}}';
 document.head.appendChild(Object.assign(document.createElement("style"), { textContent: INV_CSS }));
 function invHTML(o) {
-  const t = S.set, it = o.items || [], d = dt(o.date), n = it.reduce((a, i) => a + (Number(i.qty) || 0), 0), sub = Number(o.subtotal ?? it.reduce((a, i) => a + Number(i.price || 0) * Number(i.qty || 0), 0)), eq = m2(Number(o.total));
-  return `<div class="inv"><div class="hd"><div><h2>${esc(t.name)}</h2><div>${esc(t.address || "")}</div><div>${esc(t.phone || "")}</div>${t.taxId ? `<div>Tax ID: ${esc(t.taxId)}</div>` : ""}</div><div class="ti"><b>INVOICE</b><div>${esc(o.id || o.k)}</div></div></div>
-<div class="mt"><div><small>Date &amp; time</small>${esc(d ? d.toLocaleString() : "—")}</div><div><small>Payment</small>${esc(o.paymentMethod || "—")}</div><div><small>Served by</small>${esc(o.by || "—")}</div>${o.customerName ? `<div><small>Customer</small>${esc(o.customerName)}</div>` : ""}<div><small>Total items</small>${n}</div></div>
-<table><thead><tr><th>#</th><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr></thead><tbody>${it.map((i, x) => `<tr><td>${x + 1}</td><td>${esc(i.name)}</td><td class="n">${Number(i.qty) || 0}</td><td class="n">${m(i.price)}</td><td class="n">${m(Number(i.price || 0) * Number(i.qty || 0))}</td></tr>`).join("") || '<tr><td colspan="5">No item details saved.</td></tr>'}</tbody></table>
-<div class="s"><span>Subtotal</span><span>${m(sub)}</span></div><div class="s"><span>Discount</span><span>− ${m(o.discount)}</span></div><div class="s g"><span>TOTAL</span><span>${m(o.total)}</span></div>${eq ? `<div class="s"><span>Equivalent</span><span>${eq}</span></div>` : ""}<div class="ft">${esc(t.footer || "Thank you!")}</div></div>`
+  const t = S.set, it = o.items || [], d = dt(o.date), n = it.reduce((a, i) => a + (Number(i.qty) || 0), 0), sub = Number(o.subtotal ?? it.reduce((a, i) => a + Number(i.price || 0) * Number(i.qty || 0), 0)), eq = m2(Number(o.total)), L = (a, b) => `<div class="s"><span>${a}</span><span>${b}</span></div>`;
+  return `<div class="inv"><div class="hd"><h2>${esc(t.name)}</h2>${t.address ? `<div>${esc(t.address)}</div>` : ""}${t.phone ? `<div>${esc(t.phone)}</div>` : ""}${t.taxId ? `<div>Tax ID: ${esc(t.taxId)}</div>` : ""}</div>
+<div class="ti"><b>INVOICE</b><div>${esc(o.id || o.k)}</div></div>
+<div class="mt">${L("Date &amp; time", esc(d ? d.toLocaleString() : "—"))}${L("Served by", esc(o.by || "—"))}${o.customerName ? L("Customer", esc(o.customerName)) : ""}${L("Payment", esc(o.paymentMethod === "Split" ? (LANG === "ar" ? "نقداً " : "Cash ") + m(o.cashPart) + " + " + (LANG === "ar" ? "بطاقة " : "Card ") + m(o.cardPart) : (o.paymentMethod || "—")))}</div>
+<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Amount</th></tr></thead><tbody>${it.map(i => `<tr><td>${esc(i.name)}<div class="u">${m(i.price)}</div></td><td class="n">${Number(i.qty) || 0}</td><td class="n">${m(Number(i.price || 0) * Number(i.qty || 0))}</td></tr>`).join("") || '<tr><td colspan="3">No item details saved.</td></tr>'}</tbody></table>
+${L("Total items", n)}${L("Subtotal", m(sub))}${Number(o.discount) > 0 ? L("Discount", "− " + m(o.discount)) : ""}<div class="s g"><span>TOTAL</span><span>${m(o.total)}</span></div>${eq ? L("Equivalent", eq) : ""}<div class="ft">${esc(t.footer || "Thank you!")}</div></div>`
+}
+function addPay(pay, o) { if (o.paymentMethod === "Split") { pay.Cash = (pay.Cash || 0) + Number(o.cashPart || 0); pay.Card = (pay.Card || 0) + Number(o.cardPart || 0) } else { const k = o.paymentMethod || "?"; pay[k] = (pay[k] || 0) + Number(o.total || 0) } }
+function shareWA(o) {
+  const c = S.customers.find(x => x.k === o.customerId), ph = String(c?.phone || "").replace(/\D/g, ""), ar = LANG === "ar";
+  const txt = [`*${S.set.name}*`, o.id || "", ...(o.items || []).map(i => `${i.name} × ${Number(i.qty) || 0} — ${m(Number(i.price || 0) * Number(i.qty || 0))}`), `*${ar ? "الإجمالي" : "Total"}: ${m(o.total)}*`, S.set.footer || "Thank you!"].join("\n");
+  window.open(`https://wa.me/${ph}?text=${encodeURIComponent(txt)}`, "_blank", "noopener")
 }
 function printR(o) {
   const w = window.open("", "_blank", "width=720,height=900"); if (!w) return toast("Allow pop-ups to print.", true);
-  wr(w, `<html><head><title>Invoice ${esc(o.id || "")}</title><style>body{margin:22px}${INV_CSS}</style></head><body>${invHTML(o)}</body></html>`); w.document.close()
+  wr(w, `<html><head><title>Invoice ${esc(o.id || "")}</title><style>${INV_CSS}${paperCSS()}</style></head><body>${invHTML(o)}</body></html>`); w.document.close()
 }
 function beep() { try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.setValueAtTime(.15, c.currentTime); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + .6); o.start(); o.stop(c.currentTime + .6) } catch (_) { } }
 function editProduct(k) {
@@ -287,19 +296,24 @@ function rHome() {
   const days = [...Array(7)].map((_, i) => { const d = new Date(yr, mo, now.getDate() - 6 + i); return { d, v: sum(O.filter(x => dayK(x.d) === dayK(d))) } }), mx = Math.max(1, ...days.map(x => x.v));
   const chart = `<svg viewBox="0 0 420 170" width="100%" role="img" aria-label="Sales, last 7 days"><defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>${days.map((x, i) => { const ht = Math.round(x.v / mx * 115), X = 14 + i * 58; return `<rect x="${X}" y="${140 - ht}" width="40" height="${Math.max(ht, 2)}" rx="7" fill="url(#hg)"/><text x="${X + 20}" y="${134 - ht}" text-anchor="middle" font-size="10" fill="currentColor">${x.v ? Math.round(x.v) : ""}</text><text x="${X + 20}" y="158" text-anchor="middle" font-size="11" fill="#94a3b8">${esc(x.d.toLocaleDateString(undefined, { weekday: "short" }))}</text>` }).join("")}</svg>`;
   const since = new Date(yr, mo, now.getDate() - 29), tp = {}; O.filter(x => x.d >= since).forEach(x => (x.o.items || []).forEach(i => { const t = tp[i.name] || (tp[i.name] = { q: 0 }); t.q += Number(i.qty) || 0 }));
-  const top = Object.entries(tp).sort((a, b) => b[1].q - a[1].q).slice(0, 5), tm = Math.max(1, ...top.map(x => x[1].q)), pay = {}; mon.forEach(x => { const k = x.o.paymentMethod || "?"; pay[k] = (pay[k] || 0) + Number(x.o.total || 0) });
+  const top = Object.entries(tp).sort((a, b) => b[1].q - a[1].q).slice(0, 5), tm = Math.max(1, ...top.map(x => x[1].q)), pay = {}; mon.forEach(x => addPay(pay, x.o));
   const low = S.products.filter(p => Number(p.stock) <= S.set.low).sort((a, b) => a.stock - b.stock).slice(0, 6), exM = S.expenses.filter(e => { const d = dt(e.date); return d && d.getMonth() === mo && d.getFullYear() === yr }).reduce((t, e) => t + Number(e.amount || 0), 0), costM = mon.reduce((t, x) => t + Number(x.o.cost || 0), 0), prof = sum(mon) - costM - exM, hr = now.getHours();
+  const yd = new Date(yr, mo, now.getDate() - 1), ys = sum(O.filter(x => dayK(x.d) === dayK(yd))), dl = ys > 0 ? Math.round((sum(tod) - ys) / ys * 100) : null, hrs = Array(24).fill(0), pr = {};
+  O.filter(x => x.d >= since).forEach(x => { hrs[x.d.getHours()] += Number(x.o.total || 0); (x.o.items || []).forEach(i => { pr[i.name] = (pr[i.name] || 0) + (Number(i.price || 0) - Number(i.cost || 0)) * (Number(i.qty) || 0) }) });
+  const hm = Math.max(1, ...hrs), best = Object.entries(pr).sort((a, b) => b[1] - a[1]).slice(0, 5), bm = Math.max(1, ...best.map(x => x[1]));
+  const hch = `<svg viewBox="0 0 420 110" width="100%" role="img" aria-label="Sales by hour">${hrs.map((v, h) => { const ht = Math.round(v / hm * 70); return `<rect x="${6 + h * 17}" y="${80 - ht}" width="13" height="${Math.max(ht, 2)}" rx="3" fill="${v === hm && v > 0 ? "#2563eb" : "#93c5fd"}"/>${h % 3 === 0 ? `<text x="${12 + h * 17}" y="98" text-anchor="middle" font-size="10" fill="#94a3b8">${h}</text>` : ""}` }).join("")}</svg>`;
   $("homeBody").innerHTML = `<div class="hello"><div><h2>${hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening"}${me.name ? ", " + esc(me.name) : ""} 👋</h2><p class="mut">Here is how ${esc(S.set.name)} is doing.</p></div><button class="lt" id="zRep">🖨️ Print today's report</button></div>
-${rCheck()}<div class="stats">${[["Today's sales", m(sum(tod))], ["Today's receipts", tod.length], ["This month", m(sum(mon))], ...(can("customers") ? [["Customer debts", m(S.customers.reduce((t, c) => t + Math.max(0, bal(c.k)), 0))]] : []), ["Month profit (est.)", `<span style="color:${prof >= 0 ? "var(--grn)" : "var(--red)"}">${m(prof)}</span>`]].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join("")}</div>
+${rCheck()}<div class="stats">${[["Today's sales", m(sum(tod)) + (dl === null ? "" : ` <span style="font-size:12px;font-weight:600;color:${dl >= 0 ? "var(--grn)" : "var(--red)"}">${dl >= 0 ? "▲" : "▼"} ${Math.abs(dl)}% <span>vs yesterday</span></span>`)], ["Today's receipts", tod.length], ["This month", m(sum(mon))], ...(can("customers") ? [["Customer debts", m(S.customers.reduce((t, c) => t + Math.max(0, bal(c.k)), 0))]] : []), ["Month profit (est.)", `<span style="color:${prof >= 0 ? "var(--grn)" : "var(--red)"}">${m(prof)}</span>`]].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join("")}</div>
 <div class="two"><div class="panel"><h3>Last 7 days</h3>${chart}</div><div class="panel"><h3>Top sellers · 30 days</h3>${top.map(([n, t]) => `<div class="bar2"><div class="row"><span>${esc(n)}</span><b>${t.q}</b></div><div class="trk"><i style="width:${Math.round(t.q / tm * 100)}%"></i></div></div>`).join("") || '<p class="mut">No sales yet.</p>'}</div></div>
-<div class="two"><div class="panel"><h3>Payments · this month</h3>${Object.entries(pay).map(([k, v]) => `<div class="row"><span class="badge">${esc(k)}</span><b>${m(v)}</b></div>`).join("") || '<p class="mut">No sales yet.</p>'}</div><div class="panel"><h3>⚠️ Stock alerts</h3>${low.map(p => `<div class="row"><span>${esc(p.emoji || "📦")} ${esc(p.name)}</span><span>${stk(p)}</span></div>`).join("") || '<p class="mut">Everything is well stocked 🎉</p>'}</div></div>`;
+<div class="two"><div class="panel"><h3>Payments · this month</h3>${Object.entries(pay).map(([k, v]) => `<div class="row"><span class="badge">${esc(k)}</span><b>${m(v)}</b></div>`).join("") || '<p class="mut">No sales yet.</p>'}</div><div class="panel"><h3>⚠️ Stock alerts</h3>${low.map(p => `<div class="row"><span>${esc(p.emoji || "📦")} ${esc(p.name)}</span><span>${stk(p)}</span></div>`).join("") || '<p class="mut">Everything is well stocked 🎉</p>'}</div></div>
+<div class="two"><div class="panel"><h3>Busiest hours · 30 days</h3>${hch}</div><div class="panel"><h3>Most profitable · 30 days</h3>${best.map(([n, v]) => `<div class="bar2"><div class="row"><span>${esc(n)}</span><b>${m(v)}</b></div><div class="trk"><i style="width:${Math.max(0, Math.round(v / bm * 100))}%"></i></div></div>`).join("") || '<p class="mut">No sales yet.</p>'}</div></div>`;
   $("zRep").onclick = () => printZ(tod); $("homeBody").querySelectorAll("[data-go]").forEach(b => b.onclick = () => document.querySelector(`[data-p="${b.dataset.go}"]`).click())
 }
 function printZ(tod) {
   const w = window.open("", "_blank", "width=720,height=900"); if (!w) return toast("Allow pop-ups to print.", true); const pay = {}, it = {}, sm = f => tod.reduce((t, x) => t + Number(f(x.o) || 0), 0);
-  tod.forEach(x => { const k = x.o.paymentMethod || "?"; pay[k] = (pay[k] || 0) + Number(x.o.total || 0); (x.o.items || []).forEach(i => { const t = it[i.name] || (it[i.name] = { q: 0, v: 0 }); t.q += Number(i.qty) || 0; t.v += (Number(i.price) || 0) * (Number(i.qty) || 0) }) });
+  tod.forEach(x => { addPay(pay, x.o); (x.o.items || []).forEach(i => { const t = it[i.name] || (it[i.name] = { q: 0, v: 0 }); t.q += Number(i.qty) || 0; t.v += (Number(i.price) || 0) * (Number(i.qty) || 0) }) });
   const ex = S.expenses.filter(e => { const d = dt(e.date); return d && dayK(d) === dayK(new Date()) }).reduce((t, e) => t + Number(e.amount || 0), 0);
-  wr(w, `<html><head><title>Daily report</title><style>body{margin:22px}${INV_CSS}</style></head><body><div class="inv"><div class="hd"><div><h2>${esc(S.set.name)}</h2><div>${esc(new Date().toLocaleDateString())}</div></div><div class="ti"><b>DAILY REPORT</b></div></div><div class="s"><span>Receipts</span><span>${tod.length}</span></div><div class="s"><span>Discounts given</span><span>${m(sm(o => o.discount))}</span></div><div class="s"><span>Expenses today</span><span>${m(ex)}</span></div>${Object.entries(pay).map(([k, v]) => `<div class="s"><span>${esc(k)}</span><span>${m(v)}</span></div>`).join("")}<div class="s g"><span>NET SALES</span><span>${m(sm(o => o.total))}</span></div><table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Amount</th></tr></thead><tbody>${Object.entries(it).map(([n, t]) => `<tr><td>${esc(n)}</td><td class="n">${t.q}</td><td class="n">${m(t.v)}</td></tr>`).join("")}</tbody></table><div class="ft">Printed ${esc(new Date().toLocaleString())}</div></div></body></html>`); w.document.close()
+  wr(w, `<html><head><title>Daily report</title><style>${INV_CSS}${paperCSS()}</style></head><body><div class="inv"><div class="hd"><div><h2>${esc(S.set.name)}</h2><div>${esc(new Date().toLocaleDateString())}</div></div><div class="ti"><b>DAILY REPORT</b></div></div><div class="s"><span>Receipts</span><span>${tod.length}</span></div><div class="s"><span>Discounts given</span><span>${m(sm(o => o.discount))}</span></div><div class="s"><span>Expenses today</span><span>${m(ex)}</span></div>${Object.entries(pay).map(([k, v]) => `<div class="s"><span>${esc(k)}</span><span>${m(v)}</span></div>`).join("")}<div class="s g"><span>NET SALES</span><span>${m(sm(o => o.total))}</span></div><table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Amount</th></tr></thead><tbody>${Object.entries(it).map(([n, t]) => `<tr><td>${esc(n)}</td><td class="n">${t.q}</td><td class="n">${m(t.v)}</td></tr>`).join("")}</tbody></table><div class="ft">Printed ${esc(new Date().toLocaleString())}</div></div></body></html>`); w.document.close()
 }
 function all() { rHome(); rCust(); rCats(); rProducts(); rCart(); rPTable(); rOrders(); rExp(); rReq() }
 
@@ -321,7 +335,7 @@ function rCust() {
     const c = g(b.dataset.cp), x = bal(c.k); modal(`<h3>Receive payment · ${esc(c.name)}</h3><p class="mut">Balance: ${m(x)}</p><label>Amount</label><input id="pyA" type="number" min=".01" step="any" value="${x > 0 ? x.toFixed(2) : ""}"><label>Note (optional)</label><input id="pyN" maxlength="80"><button class="grn full" id="pyOk">Save payment</button>`);
     $("pyOk").onclick = async () => { const a = Number($("pyA").value); if (!(a > 0)) return toast("Check the details.", true); try { await set(push(ref(db, `${base}/ledger/${c.k}`)), { type: "payment", amount: a, date: new Date().toISOString(), note: $("pyN").value.trim(), by: me.owner ? "Owner" : (me.name || "Staff") }); $("modal").classList.remove("open"); logA("Payment received", c.name + " · " + m(a)); toast("Payment recorded.") } catch (e) { toast(err(e), true) } }
   });
-  T.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { const c = g(b.dataset.cs); modal(statHTML(c) + '<button class="pri full" id="stP">🖨️ Print statement</button>'); $("stP").onclick = () => { const w = window.open("", "_blank", "width=720,height=900"); if (!w) return toast("Allow pop-ups to print.", true); wr(w, `<html><head><title>Statement</title><style>body{margin:22px}${INV_CSS}</style></head><body>${statHTML(c)}</body></html>`); w.document.close() } });
+  T.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { const c = g(b.dataset.cs); modal(statHTML(c) + '<button class="pri full" id="stP">🖨️ Print statement</button>'); $("stP").onclick = () => { const w = window.open("", "_blank", "width=720,height=900"); if (!w) return toast("Allow pop-ups to print.", true); wr(w, `<html><head><title>Statement</title><style>${INV_CSS}${paperCSS()}</style></head><body>${statHTML(c)}</body></html>`); w.document.close() } });
   T.querySelectorAll("[data-ce]").forEach(b => b.onclick = () => {
     const c = g(b.dataset.ce); modal(`<h3>Edit customer</h3><label>Name</label><input id="eCn" maxlength="60" value="${esc(c.name)}"><label>Phone (with country code)</label><input id="eCp" maxlength="30" value="${esc(c.phone || "")}"><label>Credit limit (0 = no limit)</label><input id="eCl" type="number" min="0" step="any" value="${Number(c.limit) || 0}"><button class="pri full" id="eCo">Save changes</button>${me.owner ? '<button class="red full" id="eCd">Delete customer</button>' : ""}`);
     $("eCo").onclick = async () => { const n = $("eCn").value.trim(); if (!n) return toast("Check the details.", true); try { await update(ref(db, `${base}/customers/${c.k}`), { name: n, phone: $("eCp").value.trim(), limit: Math.max(0, Number($("eCl").value) || 0) }); $("modal").classList.remove("open"); toast("Customer updated.") } catch (e) { toast(err(e), true) } };
@@ -384,6 +398,53 @@ async function voidSale(o) {
 
 /* ---------- Arabic / English (RTL) ---------- */
 const AR = Object.fromEntries(`Sign in|تسجيل الدخول
+Margin|الهامش
+Split|مقسّم
+📋 Stock count|📋 جرد المخزون
+Enter the counted quantity only for the items you counted; empty rows are ignored.|أدخل الكمية المعدودة للأصناف التي جرّدتها فقط؛ الصفوف الفارغة تُتجاهل.
+System|في النظام
+Counted|المعدودة
+Value difference|فرق القيمة
+Apply count|تطبيق الجرد
+No differences to apply.|لا توجد فروقات لتطبيقها.
+Stock count applied.|تم تطبيق الجرد.
+💵 Shift|💵 الوردية
+💵 Shift open|💵 الوردية مفتوحة
+💵 Open shift|💵 فتح وردية
+💵 Shift in progress|💵 وردية جارية
+✅ Shift closed|✅ تم إغلاق الوردية
+Opening cash in drawer|النقد الافتتاحي في الصندوق
+Open shift|فتح الوردية
+Close shift|إغلاق الوردية
+Recent shifts|آخر الورديات
+Opening cash|النقد الافتتاحي
+Cash sales|مبيعات نقدية
+Card sales|مبيعات بالبطاقة
+Other / credit sales|مبيعات أخرى / آجلة
+Receipts|عدد الفواتير
+Expected cash|النقد المتوقع
+Counted cash|النقد المعدود
+Difference|الفرق
+Enter a valid amount.|أدخل مبلغاً صحيحاً.
+Enter the counted cash.|أدخل النقد المعدود.
+Shift opened.|تم فتح الوردية.
+Shift closed.|تم إغلاق الوردية.
+Split (Cash + Card)|مقسّم (نقداً + بطاقة)
+Paid by card|المدفوع بالبطاقة
+Cash part|الجزء النقدي
+Enter a card amount between 0 and the total.|أدخل مبلغ البطاقة بين 0 والمجموع.
+Receipt 80 mm|إيصال 80 ملم
+Receipt 58 mm|إيصال 58 ملم
+A4 page|صفحة A4
+✓ In cart|✓ في السلة
+Order is already in the cart.|هذا الطلب موجود في السلة بالفعل.
+Busiest hours · 30 days|أكثر الساعات ازدحاماً · 30 يوماً
+Most profitable · 30 days|الأكثر ربحاً · 30 يوماً
+vs yesterday|مقارنة بالأمس
+💬 Share on WhatsApp|💬 مشاركة عبر واتساب
+📷 Scan with camera|📷 مسح بالكاميرا
+Point the camera at a barcode.|وجّه الكاميرا نحو الباركود.
+Could not open the camera.|تعذر فتح الكاميرا.
 Welcome back|أهلاً بعودتك
 Sign in to continue to your dashboard.|سجّل الدخول للمتابعة إلى لوحة التحكم.
 Create your shop|أنشئ محلك
@@ -722,3 +783,79 @@ function setLang(l) {
   document.querySelectorAll("[placeholder],[title]").forEach(e => { for (const a of ["placeholder", "title"]) { if (!e.hasAttribute(a)) continue; const k = "o" + a; if (e.dataset[k] === undefined) e.dataset[k] = e.getAttribute(a); e.setAttribute(a, l === "ar" ? tr(e.dataset[k]) : e.dataset[k]) } }); trTree(document.body)
 }
 $("langBtn").onclick = () => setLang(LANG === "ar" ? "en" : "ar"); setLang(LANG);
+
+/* ---------- Camera barcode scanner (needs BarcodeDetector: Chrome/Edge on Android and desktop) ---------- */
+(() => {
+  if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) return;
+  const s = $("search"), row = document.createElement("div"), b = document.createElement("button");
+  row.style.cssText = "display:flex;gap:8px;margin-bottom:12px"; s.style.marginBottom = "0"; s.style.flex = "1"; s.before(row); row.append(s, b);
+  b.type = "button"; b.className = "lt"; b.textContent = "📷"; b.title = "📷 Scan with camera"; b.setAttribute("aria-label", "Scan with camera");
+  let stream = null, timer = 0;
+  const stop = () => { clearInterval(timer); timer = 0; stream?.getTracks().forEach(t => t.stop()); stream = null };
+  new MutationObserver(() => { if (!$("modal").classList.contains("open")) stop() }).observe($("modal"), { attributes: true, attributeFilter: ["class"] });
+  b.onclick = async () => {
+    modal('<h3>📷 Scan with camera</h3><video id="camV" playsinline muted style="width:100%;border-radius:12px;background:#000"></video><p class="mut">Point the camera at a barcode.</p>');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const v = $("camV"); if (!v || !$("modal").classList.contains("open")) return stop(); v.srcObject = stream; await v.play();
+      const det = new BarcodeDetector(), seen = {}; let busy = false;
+      timer = setInterval(async () => { if (busy) return; busy = true; try { for (const c of await det.detect(v)) { const code = String(c.rawValue); if (Date.now() - (seen[code] || 0) < 2000) continue; seen[code] = Date.now(); const p = S.products.find(x => x.barcode && String(x.barcode) === code); if (p) { add(p.k); beep(); toast(p.name) } else toast("No single matching product.", true) } } catch (_) { } busy = false }, 300)
+    } catch (_) { stop(); $("modal").classList.remove("open"); toast("Could not open the camera.", true) }
+  }
+})();
+
+/* ---------- Paper size for invoices (saved per device, because every printer is different) ---------- */
+let PAPER = (() => { try { return localStorage.getItem("paper") } catch (_) { return null } })();
+if (!["80", "58", "a4"].includes(PAPER)) PAPER = "80";
+const paperCSS = () => PAPER === "58" ? "@page{size:58mm auto;margin:2mm}body{margin:0}.inv{width:50mm;font-size:11px}" : PAPER === "a4" ? "@page{size:A4;margin:14mm}body{margin:0}.inv{width:100%;max-width:180mm;font-size:14px}" : "@page{size:80mm auto;margin:3mm}body{margin:0}.inv{width:72mm}";
+const paperStyle = document.head.appendChild(document.createElement("style"));
+const applyPaper = () => { paperStyle.textContent = paperCSS().replace(/@page\{[^}]*\}body\{[^}]*\}/, "") };
+function initPaper() { const sel = $("paperSel"); if (!sel) return; sel.value = PAPER; sel.onchange = () => { PAPER = sel.value; try { localStorage.setItem("paper", PAPER) } catch (_) { } applyPaper() } }
+applyPaper();
+
+/* ---------- Shifts & cash drawer: open with a float, close with a count; every sale adds to the open shift ---------- */
+const shBtn = $("holdBtn").after(document.createElement("button")) || $("holdBtn").nextElementSibling; shBtn.className = $("holdBtn").className; shBtn.id = "shiftBtn";
+function shiftBtnUpd() { shBtn.textContent = S.myShift ? "💵 Shift open" : "💵 Shift"; shBtn.style.color = S.myShift ? "var(--grn)" : "" }
+shBtn.onclick = () => {
+  const sh = S.myShift, by = me.owner ? "Owner" : (me.name || "Staff"), rd = x => Math.round(x * 100) / 100, R = (a, b, c) => `<div class="row"><span class="mut">${a}</span><b${c ? ` style="color:${c}"` : ""}>${b}</b></div>`;
+  const past = (S.shifts || []).filter(x => x.status === "closed").slice(-5).reverse().map(x => R(`${esc(x.by)} · ${esc(new Date(x.closed).toLocaleDateString())}`, m(x.diff), Number(x.diff) === 0 ? "var(--grn)" : "var(--red)")).join("");
+  const hist = past ? `<h3>Recent shifts</h3>${past}` : "";
+  if (!sh) {
+    modal(`<h2>💵 Open shift</h2><label>Opening cash in drawer</label><input id="shOpen" type="number" min="0" step="any" value="0"><button class="grn full" id="shGo">Open shift</button>${hist}`);
+    $("shGo").onclick = async () => { const v = Number($("shOpen").value); if (!(v >= 0) || $("shOpen").value === "") return toast("Enter a valid amount.", true); try { await set(push(ref(db, base + "/shifts")), { by, opened: new Date().toISOString(), opening: rd(v), status: "open" }); logA("Shift opened", m(v)); $("modal").classList.remove("open"); toast("Shift opened.") } catch (x) { toast(err(x), true) } };
+    return
+  }
+  const exp = rd(Number(sh.opening) + Number(sh.cashSales || 0));
+  modal(`<h2>💵 Shift in progress</h2><p class="mut">${esc(by)} · ${esc(new Date(sh.opened).toLocaleString())}</p>${R("Opening cash", m(sh.opening))}${R("Cash sales", m(sh.cashSales || 0))}${R("Card sales", m(sh.cardSales || 0))}${R("Other / credit sales", m(sh.otherSales || 0))}${R("Receipts", sh.sales || 0)}${R("Expected cash", m(exp))}<label>Counted cash</label><input id="shCnt" type="number" min="0" step="any"><div class="row"><span class="mut">Difference</span><b id="shDiff">—</b></div><button class="red full" id="shEnd">Close shift</button>${hist}`);
+  $("shCnt").oninput = () => { const c = Number($("shCnt").value); $("shDiff").textContent = $("shCnt").value === "" ? "—" : m(rd(c - exp)) };
+  $("shEnd").onclick = async () => {
+    const c = Number($("shCnt").value); if ($("shCnt").value === "" || !(c >= 0)) return toast("Enter the counted cash.", true);
+    const { k, ...rest } = sh, diff = rd(c - exp);
+    try { await set(ref(db, `${base}/shifts/${k}`), { ...rest, status: "closed", closed: new Date().toISOString(), counted: rd(c), expected: exp, diff }); logA("Shift closed", "diff " + m(diff)); modal(`<h2>✅ Shift closed</h2>${R("Expected cash", m(exp))}${R("Counted cash", m(c))}${R("Difference", m(diff), diff === 0 ? "var(--grn)" : "var(--red)")}`) } catch (x) { toast(err(x), true) }
+  }
+};
+shiftBtnUpd();
+
+/* ---------- Stock count (inventory check): enter what you counted, apply only the differences ---------- */
+$("csvI").after(Object.assign(document.createElement("button"), { className: "lt", id: "scBtn", textContent: "📋 Stock count" }));
+$("scBtn").onclick = () => {
+  const cnt = new Map(), rd = x => Math.round(x * 100) / 100;
+  modal(`<h2>📋 Stock count</h2><p class="mut">Enter the counted quantity only for the items you counted; empty rows are ignored.</p><input id="scQ" placeholder="Search name or barcode"><div style="max-height:46vh;overflow:auto"><table><thead><tr><th>Item</th><th>System</th><th>Counted</th></tr></thead><tbody id="scT"></tbody></table></div><div class="row"><span class="mut">Value difference</span><b id="scV">—</b></div><button class="grn full" id="scGo">Apply count</button>`);
+  const sum = () => { let v = 0, n = 0; cnt.forEach((c, k) => { const p = S.products.find(x => x.k === k); if (p && c !== Number(p.stock)) { n++; v += (c - Number(p.stock)) * (Number(p.cost) || 0) } }); $("scV").textContent = n ? m(rd(v)) + " · " + n : "—" };
+  const draw = () => { const q = $("scQ").value.trim().toLowerCase(); $("scT").innerHTML = S.products.filter(p => !q || String(p.name).toLowerCase().includes(q) || String(p.barcode || "").toLowerCase().includes(q)).slice(0, 100).map(p => `<tr><td>${esc(p.emoji || "📦")} ${esc(p.name)}</td><td>${Number(p.stock)}</td><td><input type="number" min="0" step="1" style="width:80px" data-k="${esc(p.k)}" value="${cnt.has(p.k) ? cnt.get(p.k) : ""}"></td></tr>`).join("") };
+  $("scQ").oninput = draw;
+  $("scT").oninput = e => { const i = e.target, k = i.dataset.k; if (!k) return; i.value === "" ? cnt.delete(k) : cnt.set(k, Math.max(0, Math.floor(Number(i.value)))); sum() };
+  draw(); sum();
+  $("scGo").onclick = async () => {
+    const u = {}, parts = []; cnt.forEach((c, k) => { const p = S.products.find(x => x.k === k); if (p && c !== Number(p.stock)) { u[`${base}/products/${k}/stock`] = c; parts.push(`${p.name}: ${p.stock}→${c}`) } });
+    if (!parts.length) return toast("No differences to apply.", true);
+    $("scGo").disabled = true;
+    try { await update(ref(db), u); logA("Stock count", `${parts.length} items · ` + parts.join(", ")); $("modal").classList.remove("open"); toast("Stock count applied.") } catch (x) { $("scGo").disabled = false; toast(err(x), true) }
+  }
+};
+
+/* Orders filter: include the Split payment type */
+if (![...$("fPay").options].some(o => o.value === "Split")) $("fPay").add(new Option("Split", "Split"));
+
+/* Keep the "× qty" badges on the product cards in sync with the cart */
+{ const rc = rCart; rCart = function () { rc(); rProducts() } }
